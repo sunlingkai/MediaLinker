@@ -59,4 +59,4 @@ END
 REPO_URL=https://github.com/chen3861229/embyExternalUrl
 SSL_ENABLE=false
 AUTO_UPDATE=false
-SOURCE_COMMIT_ID=480cfdb
+SOURCE_COMMIT_ID=4ad0c67

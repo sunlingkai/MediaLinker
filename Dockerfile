@@ -35,6 +35,6 @@ COPY config /template/config
 COPY scripts /scripts
 RUN chmod -R +x /template /scripts && \
     apk add --no-cache grep && \
-    cd /embyExternalUrl && git checkout $(cat /template/config/envs |grep SOURCE_COMMIT_ID |awk -F '=' '{print $2}')
+    cd /embyExternalUrl && git log --oneline -10 && git checkout $(cat /template/config/envs |grep SOURCE_COMMIT_ID |awk -F '=' '{print $2}')
 
 ENTRYPOINT ["/bin/sh", "/entrypoint"]
