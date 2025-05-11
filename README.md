@@ -1,6 +1,8 @@
 
 原作者仓库：<https://github.com/thsrite/MediaLinker>
 
+**2025年5月11日**：由于特定原因，维护者弃用了emby2alist，且由于精力有限，因此后续的改动仅在plex2alist上进行非充分测试。推荐使用thsrite大佬的版本。
+
 本项目为自用版。
 
 非容器运行问题请去原作者仓库提issue，请给原作者大佬点赞！
