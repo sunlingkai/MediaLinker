@@ -9,8 +9,15 @@ pretty_echo IN "应用 Nginx 性能与缓冲调优..."
 NGINX_MAIN="/etc/nginx/nginx.conf"
 SERVER_CONF="/etc/nginx/conf.d/${SERVER}.conf"
 
-# 1. 提高并发连接数并开启 multi_accept
+# 1. 提高文件描述符上限与并发连接数并开启 multi_accept
 if [ -f "$NGINX_MAIN" ]; then
+  if ! grep -q "worker_rlimit_nofile" "$NGINX_MAIN"; then
+    if grep -q "^[[:space:]]*worker_processes" "$NGINX_MAIN"; then
+      sed -i '/^[[:space:]]*worker_processes/a worker_rlimit_nofile 65535;' "$NGINX_MAIN"
+    else
+      sed -i '1i worker_rlimit_nofile 65535;' "$NGINX_MAIN"
+    fi
+  fi
   sed -i 's/worker_connections[[:space:]]\+1024;/worker_connections 4096;\n    multi_accept on;/' "$NGINX_MAIN"
   # 启用 tcp_nopush & tcp_nodelay
   sed -i 's/#tcp_nopush on;/tcp_nopush on;\n    tcp_nodelay on;/' "$NGINX_MAIN"
