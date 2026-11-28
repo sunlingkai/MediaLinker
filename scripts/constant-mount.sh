@@ -18,7 +18,7 @@ if test -z "$ALIST_TOKEN" ; then
   pretty_echo WR "ALIST_TOKEN为空!"
 else
   sed -i.bak 's#^const alistToken.*#const alistToken = '"\"${ALIST_TOKEN}\";"'#g' /etc/nginx/conf.d/config/constant-mount.js
-  cmp_two_files /etc/nginx/conf.d/config/constant-mount.js /etc/nginx/conf.d/config/constant-mount.js.bak "alistToken => $ALIST_TOKEN"
+  cmp_two_files /etc/nginx/conf.d/config/constant-mount.js /etc/nginx/conf.d/config/constant-mount.js.bak "alistToken => ******"
 fi
 
 # alist 是否签名

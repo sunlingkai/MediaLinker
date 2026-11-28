@@ -1,10 +1,19 @@
 #!/bin/bash
-touch /var/log/nginx/error.log
-# 启动 logrotate 并定时运行
-while true; do
-    /usr/sbin/logrotate /etc/logrotate.d/medialinker
+set -uo pipefail
+
+mkdir -p /var/log/nginx /opt
+touch /var/log/nginx/error.log /opt/MediaLinker.log
+
+# 后台定时执行 logrotate
+(
+  while true; do
+    /usr/sbin/logrotate /etc/logrotate.d/medialinker >/dev/null 2>&1 || true
     sleep 10m
-done &
-# 启动 MediaLinker 服务
-/bin/sh /start_server 2>&1 | tee -a /opt/MediaLinker.log &
-tail -f /var/log/nginx/error.log
+  done
+) &
+
+# 后台将 Nginx error.log 实时输出到容器日志
+tail -n 0 -F /var/log/nginx/error.log &
+
+# 前台运行 start_server（最终 exec nginx 成为容器主进程，确保 Nginx 异常退出时 Docker 可自动重启）
+exec /bin/bash /start_server

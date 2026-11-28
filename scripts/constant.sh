@@ -15,7 +15,7 @@ fi
 # apikey only for emby
 if [ "${SERVER}" = "emby" ] &&  test -n "$EMBY_API_KEY" ; then 
   sed -i.bak 's#^const embyApiKey.*#const embyApiKey = '"\"${EMBY_API_KEY}\";"'#g' /etc/nginx/conf.d/constant.js
-  cmp_two_files /etc/nginx/conf.d/constant.js /etc/nginx/conf.d/constant.js.bak "embyApiKey => $EMBY_API_KEY"
+  cmp_two_files /etc/nginx/conf.d/constant.js /etc/nginx/conf.d/constant.js.bak "embyApiKey => ******"
 elif [ "${SERVER}" = "emby" ] &&  test -z "$EMBY_API_KEY" ; then
   pretty_echo WR "EMBY_API_KEY为空!"
 fi

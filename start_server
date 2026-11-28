@@ -2,64 +2,80 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2016
 # shellcheck disable=SC2154
+set -uo pipefail
+
 cp /template/config/envs /config/envs.template
 if [ ! -e "/config/envs" ]; then
     cp /template/config/envs /config/envs
 fi
+# 兼容用户在 Windows 下编辑 /config/envs 带来的 CRLF 换行
+sed -i 's/\r$//' /config/envs 2>/dev/null || true
 
 source /scripts/setup.sh
+
+# 白名单校验 SERVER，防止命令注入或误配置
+case "${SERVER}" in
+  emby|plex) ;;
+  *)
+    pretty_echo ER "不支持的 SERVER 类型: '${SERVER}'（仅允许 emby 或 plex）"
+    exit 1
+    ;;
+esac
+
 # 自动更新
-if [[ "${AUTO_UPDATE}" = "true" ]];then
+if [[ "${AUTO_UPDATE}" = "true" ]]; then
   pretty_echo IN "自动更新已开启..."
   cd /embyExternalUrl && git pull
-  # 如果指定了commit id，那么使用对应的代码
-  if test -n "$SOURCE_COMMIT_ID"; then
-    git checkout $SOURCE_COMMIT_ID
+  if test -n "${SOURCE_COMMIT_ID:-}"; then
+    git checkout "$SOURCE_COMMIT_ID"
     pretty_echo OK "源码被切换到commit: $SOURCE_COMMIT_ID."
   fi
   pretty_echo IN "更新完成！"
 else
-    # 如果不开启自动更新，但是更新了镜像，镜像中的/template/config/envs是最新版，/config/envs是旧版的
-    # 更新/config/envs中的SOURCE_COMMIT_ID
-    TEMPLATE_COMMIT_ID=$(cat /template/config/envs |grep SOURCE_COMMIT_ID |awk -F '=' '{print $2}')
-    CUR_COMMIT_ID=$(cat /config/envs |grep SOURCE_COMMIT_ID |awk -F '=' '{print $2}')
-    if [[ "$TEMPLATE_COMMIT_ID" != "$CUR_COMMIT_ID" ]];then
-        sed -i 's#^SOURCE_COMMIT_ID.*#SOURCE_COMMIT_ID='"${TEMPLATE_COMMIT_ID}"'#g' /config/envs
+  # 更新 /config/envs 中的 SOURCE_COMMIT_ID 以匹配当前镜像版本
+  TEMPLATE_COMMIT_ID=$(grep '^SOURCE_COMMIT_ID=' /template/config/envs | awk -F '=' '{print $2}' | tr -d ' \r')
+  CUR_COMMIT_ID=$(grep '^SOURCE_COMMIT_ID=' /config/envs | awk -F '=' '{print $2}' | tr -d ' \r' || true)
+  if [[ -n "$TEMPLATE_COMMIT_ID" && "$TEMPLATE_COMMIT_ID" != "$CUR_COMMIT_ID" ]]; then
+    if grep -q '^SOURCE_COMMIT_ID=' /config/envs; then
+      sed -i "s#^SOURCE_COMMIT_ID=.*#SOURCE_COMMIT_ID=${TEMPLATE_COMMIT_ID}#g" /config/envs
+    else
+      printf '\nSOURCE_COMMIT_ID=%s\n' "$TEMPLATE_COMMIT_ID" >> /config/envs
     fi
-
+  fi
 fi
 
-# 软链接ngx_http_js_module.so
+# 软链接 ngx_http_js_module.so
 if [ ! -e "/etc/nginx/modules/ngx_http_js_module.so" ]; then
-  ln -s /usr/lib/nginx/modules/ngx_http_js_module.so /etc/nginx/modules/ngx_http_js_module.so
+  mkdir -p /etc/nginx/modules
+  ln -sf /usr/lib/nginx/modules/ngx_http_js_module.so /etc/nginx/modules/ngx_http_js_module.so
 fi
 
-pretty_echo IN "正在${SERVER} media server上启动${SERVER}2Alist...."
-# 删除原有配置文件
+pretty_echo IN "正在 ${SERVER} media server 上启动 ${SERVER}2Alist..."
+# 删除原有配置文件并重新拷贝（不再使用 eval）
 rm -rf /etc/nginx/conf.d /etc/nginx/nginx.conf
-# 重新拷贝配置文件
-eval "cp -rf /embyExternalUrl/${SERVER}2Alist/nginx/conf.d /etc/nginx/conf.d"
-eval "cp -rf /embyExternalUrl/${SERVER}2Alist/nginx/nginx.conf /etc/nginx/nginx.conf"
+cp -rf "/embyExternalUrl/${SERVER}2Alist/nginx/conf.d" /etc/nginx/conf.d
+cp -rf "/embyExternalUrl/${SERVER}2Alist/nginx/nginx.conf" /etc/nginx/nginx.conf
 
+# step1 替换 constant.js 中的变量
+/bin/bash /scripts/constant.sh
+# step2 替换 constant-mount.js 中的变量
+/bin/bash /scripts/constant-mount.sh
+# step3【可选】替换 constant-ext.js 中的变量
+/bin/bash /scripts/constant-ext.sh
+# step4【可选】为 emby 增加 embyAddExternalUrl
+/bin/bash /scripts/embyAddExternalUrl.sh
+# step5【可选】为 emby/plex 增加 mediaPathMapping & routeRule
+/bin/bash /scripts/constant-pro.sh
+# step6 应用 Nginx 性能与缓冲调优（内存缓冲防海报落盘、扩容 partInfoDict、连接与日志优化）
+/bin/bash /scripts/optimize-nginx.sh
 
-# step1 替换constant.js中的变量
-/bin/sh /scripts/constant.sh
-# step2 替换constant-mount.js中的变量
-/bin/sh /scripts/constant-mount.sh
-# step3【可选】 替换constant-ext.js中的变量
-/bin/sh /scripts/constant-ext.sh
-# step4【可选】 为emby增加embyAddExternalUrl
-/bin/sh /scripts/embyAddExternalUrl.sh
-# step5【可选】 为emby/plex增加mediaPathMapping
-/bin/sh /scripts/constant-pro.sh
-
-# 替换http、https端口
+# 替换 http 端口
 sed -i.bak "s/8091/${NGINX_PORT}/g" "/etc/nginx/conf.d/includes/http.conf"
 cmp_two_files "/etc/nginx/conf.d/includes/http.conf" "/etc/nginx/conf.d/includes/http.conf.bak" "NGINX_PORT => ${NGINX_PORT}"
 
-# SSL开启
+# SSL 开启
 if [ "${SSL_ENABLE}" = "true" ]; then
-  if [ -n "${NGINX_SSL_PORT}" ]; then
+  if [ -n "${NGINX_SSL_PORT:-}" ]; then
     sed -i.bak "s/8095/${NGINX_SSL_PORT}/g" "/etc/nginx/conf.d/includes/https.conf"
     cmp_two_files "/etc/nginx/conf.d/includes/https.conf" "/etc/nginx/conf.d/includes/https.conf.bak" "NGINX_SSL_PORT => ${NGINX_SSL_PORT}"
   fi
@@ -67,38 +83,42 @@ if [ "${SSL_ENABLE}" = "true" ]; then
       s/^#//;
       a\include \/etc\/nginx\/conf.d\/includes\/https.conf;
       d
-  }' /etc/nginx/conf.d/${SERVER}.conf
-  cmp_two_files "/etc/nginx/conf.d/${SERVER}.conf" "/etc/nginx/conf.d/${SERVER}.conf.bak" ${SERVER}.conf中的https.conf导入
+  }' "/etc/nginx/conf.d/${SERVER}.conf"
+  cmp_two_files "/etc/nginx/conf.d/${SERVER}.conf" "/etc/nginx/conf.d/${SERVER}.conf.bak" "${SERVER}.conf中的https.conf导入"
   pretty_echo IN "内置SSL启用中..."
-  # 拷贝一份ssl脚本
   if [ ! -e "/opt/ssl.template" ]; then
     cp /template/config/ssl /opt/ssl.template
   fi
 
-  # SSL_DOMAIN、SSL变量替换
-  cd / && /bin/sh /check_certificate
+  cd / && /bin/bash /check_certificate
   if [ $? -ne 0 ]; then
     pretty_echo ER "SSL证书校验失败，退出程序。"
     exit 1
   fi
 
-  # 清空定时任务
-  crontab -d
-  # 将新的定时任务写入crontab
-  echo "${SSL_CRON} cd / && /bin/sh /check_certificate" | crontab -
-  # 重启cron服务使修改生效
-  pkill -f crond
+  crontab -d 2>/dev/null || true
+  echo "${SSL_CRON} cd / && /bin/bash /check_certificate >> /opt/MediaLinker.log 2>&1" | crontab -
+  pkill -f crond 2>/dev/null || true
   /usr/sbin/crond
-  pretty_echo OK "定时任务'${SSL_CRON} cd / && /bin/sh /check_certificate'已被写入."
+  pretty_echo OK "定时任务 '${SSL_CRON} cd / && /bin/bash /check_certificate' 已被写入."
 else
-    sed -i.bak '/include \/etc\/nginx\/conf.d\/includes\/https\.conf;/ {
-        s/.*//;
-        a\#include \/etc\/nginx\/conf.d\/includes\/https.conf;
-        d
-    }' /etc/nginx/conf.d/${SERVER}.conf
-    cmp_two_files "/etc/nginx/conf.d/${SERVER}.conf" "/etc/nginx/conf.d/${SERVER}.conf.bak" ${SERVER}.conf中的https.conf导入
-    pretty_echo WR "内置SSL已被禁用！"
+  sed -i.bak '/include \/etc\/nginx\/conf.d\/includes\/https\.conf;/ {
+      s/.*//;
+      a\#include \/etc\/nginx\/conf.d\/includes\/https.conf;
+      d
+  }' "/etc/nginx/conf.d/${SERVER}.conf"
+  cmp_two_files "/etc/nginx/conf.d/${SERVER}.conf" "/etc/nginx/conf.d/${SERVER}.conf.bak" "${SERVER}.conf中的https.conf导入"
+  pretty_echo WR "内置SSL已被禁用！"
 fi
 
-# 后台启动nginx
-nginx -g "daemon off;" 
+# 清理配置目录中生成的 .bak 临时文件，避免误加载
+rm -f /etc/nginx/conf.d/*.bak /etc/nginx/conf.d/includes/*.bak /etc/nginx/conf.d/config/*.bak
+
+# 启动前校验 Nginx 配置语法
+if ! nginx -t; then
+  pretty_echo ER "Nginx 配置校验失败，拒绝启动！"
+  exit 1
+fi
+
+pretty_echo OK "Nginx 配置校验通过，正在启动主进程..."
+exec nginx -g "daemon off;"
