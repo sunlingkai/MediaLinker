@@ -39,7 +39,7 @@ RUN sed -i 's/\r$//' /entrypoint /start_server /check_certificate /etc/logrotate
     chmod 755 /entrypoint /start_server /check_certificate /scripts/*.sh && \
     chmod 644 /etc/logrotate.d/medialinker
 
-HEALTHCHECK --interval=60s --timeout=5s --start-period=15s --retries=3 \
-    CMD pgrep -x nginx >/dev/null 2>&1 || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD grep -qa "nginx: master process" /proc/1/cmdline && grep -qa "[n]ginx: worker process" /proc/[0-9]*/cmdline || exit 1
 
 ENTRYPOINT ["/bin/bash", "/entrypoint"]
