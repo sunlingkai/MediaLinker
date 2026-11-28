@@ -2,8 +2,32 @@
 set -uo pipefail
 source /scripts/setup.sh
 
+# 按需下载对应架构的 lego（仅在 SSL_ENABLE=true 时触发，避免基础镜像膨胀）
+ensure_lego() {
+  if [ -x /lego ]; then
+    return 0
+  fi
+  local arch
+  case "$(uname -m)" in
+    x86_64|amd64) arch="amd64" ;;
+    aarch64|arm64) arch="arm64" ;;
+    *)
+      pretty_echo ER "不支持的 CPU 架构: $(uname -m)"
+      exit 1
+      ;;
+  esac
+  local ver="${LEGO_VERSION:-v4.20.4}"
+  pretty_echo IN "首次启用内置 SSL，正在下载 lego ${ver} (${arch})..."
+  curl -fsSL -o /tmp/lego.tar.gz "https://github.com/go-acme/lego/releases/download/${ver}/lego_${ver}_linux_${arch}.tar.gz" \
+    && tar -zxf /tmp/lego.tar.gz -C /tmp lego \
+    && chmod 755 /tmp/lego \
+    && mv /tmp/lego /lego \
+    && rm -f /tmp/lego.tar.gz
+}
+
 # 申请证书、检查证书
 issue_or_renew_certificate() {
+  ensure_lego
   /bin/bash /opt/ssl
 
   if [ -e "/.lego/certificates/${SSL_DOMAIN}.crt" ] && [ -e "/.lego/certificates/${SSL_DOMAIN}.key" ]; then
