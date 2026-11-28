@@ -26,12 +26,8 @@ RUN sed -i 's/\r$//' /template/config/* && \
     chmod 644 /template/config/* && \
     COMMIT_ID=$(grep '^SOURCE_COMMIT_ID=' /template/config/envs | awk -F '=' '{print $2}' | tr -d ' \r') && \
     mkdir -p /embyExternalUrl && \
-    cd /embyExternalUrl && \
-    git init && \
-    git remote add origin "$REPO_URL" && \
-    git fetch --depth 1 origin "$COMMIT_ID" && \
-    git checkout FETCH_HEAD && \
-    git log --oneline -1
+    curl -fsSL "${REPO_URL}/archive/${COMMIT_ID}.tar.gz" | tar -xz --strip-components=1 -C /embyExternalUrl && \
+    ls -la /embyExternalUrl/plex2Alist/nginx/conf.d/plex.conf /embyExternalUrl/emby2Alist/nginx/conf.d/emby.conf
 
 COPY entrypoint /entrypoint
 COPY start_server /start_server

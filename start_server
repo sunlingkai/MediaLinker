@@ -25,9 +25,15 @@ esac
 # 自动更新
 if [[ "${AUTO_UPDATE}" = "true" ]]; then
   pretty_echo IN "自动更新已开启..."
-  cd /embyExternalUrl && git pull
+  if [ ! -d /embyExternalUrl/.git ]; then
+    rm -rf /embyExternalUrl
+    git clone --depth 1 "$REPO_URL" /embyExternalUrl
+  else
+    cd /embyExternalUrl && git pull
+  fi
   if test -n "${SOURCE_COMMIT_ID:-}"; then
-    git checkout "$SOURCE_COMMIT_ID"
+    cd /embyExternalUrl && git fetch --depth 1 origin "$SOURCE_COMMIT_ID" 2>/dev/null || true
+    cd /embyExternalUrl && git checkout "$SOURCE_COMMIT_ID" 2>/dev/null || true
     pretty_echo OK "源码被切换到commit: $SOURCE_COMMIT_ID."
   fi
   pretty_echo IN "更新完成！"
